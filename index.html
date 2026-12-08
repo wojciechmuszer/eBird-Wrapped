@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eBird Wrapped — Stories & Analytics</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #090d11;
+      color: #f1f5f9;
+    }
+    .glass-card {
+      background: rgba(18, 26, 34, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(12px);
+    }
+    .sr-file-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .photo-card:hover .photo-img {
+      transform: scale(1.04);
+    }
+    .photo-img {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .wrapped-card {
+      aspect-ratio: 9 / 14;
+      max-height: 76vh;
+      width: 100%;
+      max-width: 430px;
+      box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.75);
+    }
+
+    /* Wolne, spokojne wejścia w stylu Spotify Wrapped */
+    @keyframes slowFadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(16px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Kulminacja dla głównej liczby (np. unikalne gatunki) */
+    @keyframes climaxPop {
+      0% {
+        opacity: 0;
+        transform: translateY(20px) scale(0.84);
+      }
+      65% {
+        opacity: 1;
+        transform: translateY(-4px) scale(1.06);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .anim-slow-1 {
+      opacity: 0;
+      animation: slowFadeUp 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+    }
+    .anim-slow-2 {
+      opacity: 0;
+      animation: slowFadeUp 1.6s cubic-bezier(0.22, 1, 0.36, 1) 2.1s forwards;
+    }
+    .anim-slow-3 {
+      opacity: 0;
+      animation: slowFadeUp 1.5s cubic-bezier(0.22, 1, 0.36, 1) 4.1s forwards;
+    }
+    .anim-slow-4 {
+      opacity: 0;
+      animation: slowFadeUp 1.5s cubic-bezier(0.22, 1, 0.36, 1) 5.8s forwards;
+    }
+
+    .anim-climax {
+      opacity: 0;
+      animation: climaxPop 1.75s cubic-bezier(0.22, 1, 0.36, 1) 2.05s forwards;
+    }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #090d11; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-40 glass-card border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-emerald-500/20">
+          eB
+        </div>
+        <div>
+          <h1 class="font-extrabold text-white tracking-tight text-base sm:text-lg leading-none">eBird Wrapped</h1>
+          <p class="text-[11px] text-slate-400 mt-0.5 hidden sm:block">Wrapped Stories + Pełne Statystyki & Kafelki ML</p>
+        </div>
+      </div>
+
+      <div id="headerControls" class="hidden flex items-center gap-2 sm:gap-3">
+        <!-- Mode Switcher -->
+        <div class="flex bg-slate-900/90 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+          <button type="button" id="modeStoriesBtn" onclick="switchMode('stories')" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 transition">
+            Wrapped Stories
+          </button>
+          <button type="button" id="modeDashboardBtn" onclick="switchMode('dashboard')" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition">
+            Pełny Widok
+          </button>
+        </div>
+
+        <select id="yearFilter" class="bg-slate-900 border border-slate-700 text-xs sm:text-sm rounded-xl px-2.5 sm:px-3 py-1.5 text-slate-200 focus:outline-none focus:border-emerald-500">
+          <option value="ALL">Wszystkie lata</option>
+        </select>
+
+        <button type="button" onclick="resetApp()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-xl transition">
+          Pliki
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+    <!-- Upload Screen -->
+    <div id="uploadSection" class="max-w-2xl mx-auto mt-6">
+      <div class="text-center mb-8">
+        <span class="inline-block px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-3">
+          100% Lokalnie w przeglądarce • Styl Spotify Wrapped + Best Quality ML
+        </span>
+        <h2 class="text-3xl sm:text-4xl font-black text-white tracking-tight">
+          Twój eBird & Macaulay Wrapped
+        </h2>
+        <p class="text-slate-400 mt-3 text-sm sm:text-base">
+          Wgraj <code class="text-emerald-400">MyEBirdData.csv</code> oraz eksport z Macaulay Library (<code class="text-amber-400">ML__*.csv</code>), aby wygenerować kafelki Wrapped i galerię najlepszych ujęć.
+        </p>
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div id="ebirdDrop" role="button" tabindex="0" class="relative glass-card rounded-2xl p-6 border-2 border-dashed border-slate-700 hover:border-emerald-500/60 transition cursor-pointer flex flex-col items-center text-center group select-none">
+          <input type="file" id="ebirdInput" accept=".csv,text/csv" class="sr-file-input" />
+          <div class="w-12 h-12 rounded-xl bg-slate-800 group-hover:bg-emerald-500/15 flex items-center justify-center text-emerald-400 mb-3 transition pointer-events-none">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          </div>
+          <span class="font-bold text-white text-sm pointer-events-none">1. Dane z eBird</span>
+          <span id="ebirdStatus" class="text-xs text-slate-400 mt-1 pointer-events-none">Kliknij lub upuść MyEBirdData.csv</span>
+        </div>
+
+        <div id="mlDrop" role="button" tabindex="0" class="relative glass-card rounded-2xl p-6 border-2 border-dashed border-slate-700 hover:border-amber-500/60 transition cursor-pointer flex flex-col items-center text-center group select-none">
+          <input type="file" id="mlInput" accept=".csv,text/csv" class="sr-file-input" />
+          <div class="w-12 h-12 rounded-xl bg-slate-800 group-hover:bg-amber-500/15 flex items-center justify-center text-amber-400 mb-3 transition pointer-events-none">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          </div>
+          <span class="font-bold text-white text-sm pointer-events-none">2. Dane z Macaulay Library</span>
+          <span id="mlStatus" class="text-xs text-slate-400 mt-1 pointer-events-none">Kliknij lub upuść ML__*.csv</span>
+        </div>
+      </div>
+
+      <p id="uploadError" class="hidden text-center text-xs text-rose-400 mt-4"></p>
+
+      <div class="mt-6 flex justify-center">
+        <button type="button" id="generateBtn" disabled onclick="buildDashboard()" class="w-full sm:w-auto px-8 py-3.5 rounded-xl font-extrabold text-sm bg-emerald-500 text-slate-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition shadow-lg shadow-emerald-500/20">
+          Otwórz eBird Wrapped →
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== WRAPPED STORIES VIEW ==================== -->
+    <section id="storiesView" class="hidden">
+      <!-- Progress Bars -->
+      <div id="storyProgressBars" class="max-w-[430px] mx-auto grid gap-1.5 mb-4"></div>
+
+      <div class="flex flex-col lg:flex-row items-center justify-center gap-6">
+        <!-- Prev Button (Desktop) -->
+        <button type="button" onclick="prevStory()" class="hidden lg:flex w-12 h-12 rounded-full glass-card hover:bg-slate-800 items-center justify-center text-xl font-bold text-slate-200 transition shrink-0" title="Poprzedni kafelek (←)">
+          ←
+        </button>
+
+        <!-- Active Wrapped Card -->
+        <div id="storyCardCapture" class="wrapped-card rounded-3xl overflow-hidden relative flex flex-col justify-between p-6 sm:p-7 select-none" onclick="handleCardTap(event)">
+          <!-- Dynamic Background & Content injected via JS -->
+          <div id="storyContent" class="relative z-10 h-full flex flex-col justify-between"></div>
+        </div>
+
+        <!-- Next Button (Desktop) -->
+        <button type="button" onclick="nextStory()" class="hidden lg:flex w-12 h-12 rounded-full glass-card hover:bg-slate-800 items-center justify-center text-xl font-bold text-slate-200 transition shrink-0" title="Następny kafelek (→)">
+          →
+        </button>
+      </div>
+
+      <!-- Mobile & Action Controls -->
+      <div class="max-w-[430px] mx-auto mt-5 flex items-center justify-between gap-2">
+        <button type="button" onclick="prevStory()" class="lg:hidden px-4 py-2.5 rounded-xl glass-card text-sm font-bold text-slate-200">
+          ← Wstecz
+        </button>
+
+        <div class="text-xs text-slate-400 font-medium">
+          Kafelek <span id="storyIndexLabel" class="text-white font-bold">1 / 7</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="nextStory()" class="lg:hidden px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold">
+            Dalej →
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Story Pills -->
+      <div id="storyPills" class="max-w-2xl mx-auto mt-6 flex flex-wrap justify-center gap-2"></div>
+    </section>
+
+    <!-- ==================== FULL ANALYTICS & GALLERY VIEW ==================== -->
+    <section id="dashboardView" class="hidden space-y-10">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <p class="text-emerald-400 text-xs font-bold uppercase tracking-wider">Pełne Podsumowanie</p>
+          <h2 id="heroTitle" class="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">Twój Rok w Terenie</h2>
+        </div>
+        <p id="observerName" class="text-sm text-slate-400"></p>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-emerald-500">
+          <p class="text-xs text-slate-400">Gatunki</p>
+          <p id="kpiSpecies" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiSpeciesSub" class="text-[11px] text-emerald-400 mt-1">pełnych gatunków</p>
+        </div>
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-sky-500">
+          <p class="text-xs text-slate-400">Listy</p>
+          <p id="kpiChecklists" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiObsCount" class="text-[11px] text-sky-400 mt-1">0 stwierdzeń</p>
+        </div>
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-amber-500">
+          <p class="text-xs text-slate-400">Zdjęcia w ML</p>
+          <p id="kpiPhotos" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiRatedPhotos" class="text-[11px] text-amber-400 mt-1">0 ocenionych</p>
+        </div>
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-purple-500">
+          <p class="text-xs text-slate-400">Czas w terenie</p>
+          <p id="kpiHours" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiKm" class="text-[11px] text-purple-400 mt-1">0 km</p>
+        </div>
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-rose-500">
+          <p class="text-xs text-slate-400">Lokalizacje</p>
+          <p id="kpiLocations" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiSingletons" class="text-[11px] text-rose-400 mt-1">0 jednorazowych</p>
+        </div>
+        <div class="glass-card rounded-2xl p-4 border-t-2 border-teal-500">
+          <p class="text-xs text-slate-400">Wszystkie głosy</p>
+          <p id="kpiTotalVotes" class="text-3xl font-extrabold text-white mt-1">0</p>
+          <p id="kpiFiveStars" class="text-[11px] text-teal-400 mt-1">0 zdjęć 5.0 ★</p>
+        </div>
+      </div>
+
+      <!-- Charts & Rankings -->
+      <div class="grid lg:grid-cols-3 gap-6">
+        <div class="glass-card rounded-2xl p-5 lg:col-span-2 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="font-bold text-white text-base">Aktywność miesięczna</h3>
+              <p class="text-xs text-slate-400">Gatunki (zieleń) oraz zdjęcia ML (złoto)</p>
+            </div>
+          </div>
+          <div id="monthlyChart" class="grid grid-cols-12 gap-2 items-end h-48 pt-6 px-1"></div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-bold text-white text-base">Top w terenie</h3>
+            <div class="flex bg-slate-900 rounded-lg p-0.5 text-xs">
+              <button type="button" id="tabTopSp" onclick="switchTopTab('sp')" class="px-2.5 py-1 rounded-md bg-emerald-500 text-slate-950 font-semibold">Gatunki</button>
+              <button type="button" id="tabTopLoc" onclick="switchTopTab('loc')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white">Miejscówki</button>
+            </div>
+          </div>
+          <div id="topListContainer" class="space-y-2.5 max-h-52 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Photo Tiles Gallery with Best Quality Sorting -->
+      <div class="space-y-4">
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <span class="text-amber-400 text-xs font-bold uppercase tracking-wider">Macaulay Library • Best Quality</span>
+              <h3 class="text-xl sm:text-2xl font-extrabold text-white">Kafelki Twoich Zdjęć</h3>
+              <p id="galleryCounter" class="text-xs text-slate-400 mt-0.5">Wyświetlono 0 zdjęć</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <input type="text" id="searchInput" placeholder="Szukaj gatunku lub miejsca..." class="bg-slate-900 border border-slate-700 text-sm rounded-xl px-3.5 py-2 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 w-full sm:w-52" />
+
+              <select id="sortSelect" class="bg-slate-900 border border-slate-700 text-sm rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500">
+                <option value="best_quality">Best Quality (ocena + liczba głosów) ★</option>
+                <option value="rating_then_votes">Ocena malejąco, potem liczba głosów</option>
+                <option value="votes_then_rating">Liczba głosów malejąco, potem ocena</option>
+                <option value="date_desc">Najnowsze</option>
+                <option value="date_asc">Najstarsze</option>
+                <option value="taxonomic">Taksonomicznie</option>
+              </select>
+
+              <select id="ratingFilter" class="bg-slate-900 border border-slate-700 text-sm rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500">
+                <option value="all">Wszystkie zdjęcia</option>
+                <option value="rated">Tylko ocenione (≥ 1 głos)</option>
+                <option value="multi_votes">Co najmniej 3 głosy</option>
+                <option value="5">Ocena 5.0 ★</option>
+                <option value="4plus">Ocena ≥ 4.0 ★</option>
+              </select>
+
+              <select id="gridSizeSelect" class="bg-slate-900 border border-slate-700 text-sm rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500">
+                <option value="4">4 kolumny</option>
+                <option value="3">3 kolumny</option>
+                <option value="5">5 kolumn</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="photoGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+        <div id="loadMoreWrapper" class="hidden text-center pt-4">
+          <button type="button" onclick="loadMorePhotos()" class="px-6 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-white border border-slate-700 transition">
+            Załaduj więcej zdjęć (<span id="remainingCount">0</span>)
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Lightbox Modal -->
+  <div id="lightboxModal" class="fixed inset-0 z-50 hidden bg-black/90 backdrop-blur-md flex items-center justify-center p-4" onclick="closeLightbox()">
+    <div class="glass-card max-w-4xl w-full rounded-2xl overflow-hidden shadow-2xl border border-slate-700" onclick="event.stopPropagation()">
+      <div class="relative bg-black flex items-center justify-center max-h-[72vh]">
+        <img id="lbImg" src="" alt="" class="max-h-[72vh] w-auto object-contain" />
+        <button type="button" onclick="closeLightbox()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/70 hover:bg-black text-white flex items-center justify-center text-lg">✕</button>
+      </div>
+      <div class="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h4 id="lbCommon" class="text-xl font-extrabold text-white"></h4>
+            <span id="lbRatingBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30"></span>
+          </div>
+          <p id="lbSci" class="text-sm italic text-slate-400"></p>
+          <p id="lbMeta" class="text-xs text-slate-400 mt-1.5"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="lbMlLink" href="#" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">
+            Macaulay Library ↗
+          </a>
+          <a id="lbEbirdLink" href="#" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">
+            Lista eBird ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  let rawEbird = [];
+  let rawMl = [];
+  let normalizedPhotos = [];
+  let filteredPhotos = [];
+  let renderedCount = 0;
+  const PAGE_SIZE = 40;
+  let currentStats = null;
+  let activeTopTab = 'sp';
+  let storiesList = [];
+  let currentStoryIdx = 0;
+
+  const ebirdInput = document.getElementById('ebirdInput');
+  const mlInput = document.getElementById('mlInput');
+  const ebirdDrop = document.getElementById('ebirdDrop');
+  const mlDrop = document.getElementById('mlDrop');
+
+  function bindDropzone(zoneEl, inputEl, type) {
+    zoneEl.addEventListener('click', (e) => {
+      if (e.target === inputEl) return;
+      e.preventDefault();
+      e.stopPropagation();
+      inputEl.value = '';
+      inputEl.click();
+    });
+    zoneEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        inputEl.value = '';
+        inputEl.click();
+      }
+    });
+    const onFileSelected = () => {
+      const file = inputEl.files && inputEl.files[0];
+      if (file) handleFile(file, type);
+    };
+    inputEl.addEventListener('change', onFileSelected);
+    inputEl.addEventListener('input', onFileSelected);
+
+    zoneEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      zoneEl.classList.add('border-emerald-400', 'bg-slate-800/40');
+    });
+    zoneEl.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!zoneEl.contains(e.relatedTarget)) {
+        zoneEl.classList.remove('border-emerald-400', 'bg-slate-800/40');
+      }
+    });
+    zoneEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      zoneEl.classList.remove('border-emerald-400', 'bg-slate-800/40');
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length > 0) handleFile(files[0], type);
+    });
+  }
+
+  bindDropzone(ebirdDrop, ebirdInput, 'ebird');
+  bindDropzone(mlDrop, mlInput, 'ml');
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  function showError(msg) {
+    const el = document.getElementById('uploadError');
+    if (!msg) { el.textContent = ''; el.classList.add('hidden'); }
+    else { el.textContent = msg; el.classList.remove('hidden'); }
+  }
+
+  function handleFile(file, type) {
+    if (!file) return;
+    showError('');
+    const statusEl = document.getElementById(type === 'ebird' ? 'ebirdStatus' : 'mlStatus');
+    statusEl.innerHTML = `<span class="text-slate-300">Wczytuję ${file.name}...</span>`;
+
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      encoding: 'UTF-8',
+      complete: (results) => {
+        const rows = (results.data || []).filter(r => Object.values(r).some(v => String(v || '').trim() !== ''));
+        if (rows.length === 0) {
+          showError(`Plik "${file.name}" jest pusty lub niepoprawny.`);
+          statusEl.innerHTML = `<span class="text-rose-400">Błąd: ${file.name}</span>`;
+          return;
+        }
+        if (type === 'ebird') {
+          rawEbird = rows;
+          statusEl.innerHTML = `<span class="text-emerald-400 font-semibold">✓ ${file.name} (${rows.length})</span>`;
+        } else {
+          rawMl = rows;
+          statusEl.innerHTML = `<span class="text-amber-400 font-semibold">✓ ${file.name} (${rows.length})</span>`;
+        }
+        document.getElementById('generateBtn').disabled = !(rawEbird.length > 0 || rawMl.length > 0);
+      },
+      error: (err) => showError(`Błąd parsowania "${file.name}": ${err.message || err}`)
+    });
+  }
+
+  function resetApp() {
+    document.getElementById('storiesView').classList.add('hidden');
+    document.getElementById('dashboardView').classList.add('hidden');
+    document.getElementById('headerControls').classList.add('hidden');
+    document.getElementById('uploadSection').classList.remove('hidden');
+  }
+
+  function switchMode(mode) {
+    const sBtn = document.getElementById('modeStoriesBtn');
+    const dBtn = document.getElementById('modeDashboardBtn');
+    if (mode === 'stories') {
+      document.getElementById('storiesView').classList.remove('hidden');
+      document.getElementById('dashboardView').classList.add('hidden');
+      sBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 transition';
+      dBtn.className = 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition';
+      renderStory(currentStoryIdx);
+    } else {
+      document.getElementById('storiesView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
+      dBtn.className = 'px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 transition';
+      sBtn.className = 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition';
+    }
+  }
+
+  function getVal(row, keys) {
+    for (const k of keys) {
+      if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') return String(row[k]).trim();
+    }
+    return '';
+  }
+
+  function isFullSpeciesTaxon(sciName, commonName) {
+    if (!sciName) return false;
+    const s = sciName.trim();
+    const c = (commonName || '').toLowerCase();
+    if (/\bsp\.\b/i.test(s) || s.includes('/') || /\bx\b/i.test(s) || s.includes('(') || s.includes('[')) return false;
+    if (c.includes('sp.') || c.includes('/') || c.includes('hybryd') || c.includes('hybrid') || c.includes('udomow') || c.includes('domestic')) return false;
+    return s.split(/\s+/).length === 2;
+  }
+
+  function buildDashboard() {
+    const years = new Set();
+    rawEbird.forEach(r => {
+      const d = getVal(r, ['Date', 'Data']);
+      if (d && d.length >= 4) years.add(d.slice(0, 4));
+    });
+    rawMl.forEach(r => {
+      const y = getVal(r, ['Rok', 'Year']).replace('.0', '');
+      if (y) years.add(y);
+    });
+
+    const yearSelect = document.getElementById('yearFilter');
+    yearSelect.innerHTML = '<option value="ALL">Wszystkie lata</option>';
+    const sortedYears = Array.from(years).filter(y => /^\d{4}$/.test(y)).sort().reverse();
+    sortedYears.forEach(y => {
+      const opt = document.createElement('option');
+      opt.value = y;
+      opt.textContent = `Rok ${y}`;
+      yearSelect.appendChild(opt);
+    });
+    if (sortedYears.length > 0) yearSelect.value = sortedYears[0];
+
+    document.getElementById('uploadSection').classList.add('hidden');
+    document.getElementById('headerControls').classList.remove('hidden');
+    refreshAll();
+    switchMode('stories');
+  }
+
+  document.getElementById('yearFilter').addEventListener('change', refreshAll);
+  document.getElementById('searchInput').addEventListener('input', applyGalleryFilters);
+  document.getElementById('sortSelect').addEventListener('change', applyGalleryFilters);
+  document.getElementById('ratingFilter').addEventListener('change', applyGalleryFilters);
+  document.getElementById('gridSizeSelect').addEventListener('change', updateGridColumns);
+
+  function calcBestQualityScore(rating, votes) {
+    if (!votes || votes <= 0 || !rating || rating <= 0) return -1;
+    return rating * Math.log1p(votes);
+  }
+
+  function refreshAll() {
+    const selectedYear = document.getElementById('yearFilter').value;
+    document.getElementById('heroTitle').textContent = selectedYear === 'ALL' ? 'Podsumowanie Całościowe' : `eBird Wrapped ${selectedYear}`;
+
+    const eb = rawEbird.filter(r => {
+      if (selectedYear === 'ALL') return true;
+      return getVal(r, ['Date', 'Data']).startsWith(selectedYear);
+    });
+
+    const ml = rawMl.filter(r => {
+      const fmt = getVal(r, ['Format']);
+      if (fmt && fmt !== 'Zdjęcie' && fmt !== 'Photo') return false;
+      if (selectedYear === 'ALL') return true;
+      const y = getVal(r, ['Rok', 'Year']).replace('.0', '');
+      const d = getVal(r, ['Data', 'Date']);
+      return y === selectedYear || d.startsWith(selectedYear);
+    });
+
+    normalizedPhotos = ml.map(r => {
+      const rating = parseFloat(getVal(r, ['Średnia ocena społeczności', 'Average Community Rating'])) || 0;
+      const votes = parseInt(getVal(r, ['Liczba ocen', 'Number of Ratings']), 10) || 0;
+      return {
+        mlId: getVal(r, ['Numer Katalogowy ML', 'ML Catalog Number']),
+        common: getVal(r, ['Nazwa Zwyczajowa', 'Common Name']),
+        sci: getVal(r, ['Nazwa Naukowa', 'Scientific Name']),
+        date: getVal(r, ['Data', 'Date']),
+        loc: getVal(r, ['Miejscowość', 'Locality']),
+        checklistId: getVal(r, ['eBird Checklist ID']),
+        rating,
+        votes,
+        bqScore: calcBestQualityScore(rating, votes),
+        taxo: parseInt(getVal(r, ['Sortowanie Taksonomiczne', 'Taxonomic Sort']), 10) || 0,
+        ageSex: getVal(r, ['Wiek/Płeć', 'Age/Sex'])
+      };
+    }).filter(p => p.mlId);
+
+    const stats = computeStats(eb, ml, selectedYear);
+    buildWrappedStories(stats, selectedYear);
+    applyGalleryFilters();
+  }
+
+  function formatPercent(val) {
+    if (!isFinite(val) || val <= 0) return '0.00%';
+    if (val < 0.01) return `${val.toFixed(3)}%`;
+    return `${val.toFixed(2)}%`;
+  }
+
+function capitalizeFirst(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function computeStats(eb, ml, selectedYear) {
+    // Lifery: najwcześniejsza data każdego pełnego gatunku w całym pliku rawEbird
+    const firstSeenBySpecies = new Map();
+    rawEbird.forEach(r => {
+      const sci = getVal(r, ['Scientific Name', 'Nazwa Naukowa']);
+      const com = getVal(r, ['Common Name', 'Nazwa Zwyczajowa']);
+      const dateStr = getVal(r, ['Date', 'Data']);
+      const loc = getVal(r, ['Location', 'Miejscowość']);
+      const sid = getVal(r, ['Submission ID']);
+      if (!sci || !dateStr || !isFullSpeciesTaxon(sci, com)) return;
+
+      const prev = firstSeenBySpecies.get(sci);
+      if (!prev || dateStr < prev.date) {
+        firstSeenBySpecies.set(sci, { sci, com, date: dateStr, loc, sid });
+      }
+    });
+
+    const lifers = Array.from(firstSeenBySpecies.values())
+      .filter(item => selectedYear === 'ALL' ? true : item.date.startsWith(selectedYear))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const speciesSet = new Set();
+    const unclassifiedTaxaSet = new Set();
+    const checklistsMap = new Map();
+    const locationsSet = new Set();
+    const speciesChecklistCount = new Map();
+    const speciesIndividualsCount = new Map();
+    const locationChecklistCount = new Map();
+    const monthlySpecies = Array.from({ length: 12 }, () => new Set());
+    const monthlyPhotos = Array(12).fill(0);
+    let totalIndividuals = 0;
+
+    eb.forEach(r => {
+      const sci = getVal(r, ['Scientific Name', 'Nazwa Naukowa']);
+      const com = getVal(r, ['Common Name', 'Nazwa Zwyczajowa']);
+      const sid = getVal(r, ['Submission ID']);
+      const loc = getVal(r, ['Location', 'Miejscowość']);
+      const lid = getVal(r, ['Location ID']) || loc;
+      const dateStr = getVal(r, ['Date', 'Data']);
+      const dur = parseFloat(getVal(r, ['Duration (Min)'])) || 0;
+      const dist = parseFloat(getVal(r, ['Distance Traveled (km)'])) || 0;
+      const rawCount = getVal(r, ['Count', 'Liczba']);
+      const parsedCount = parseInt(rawCount, 10);
+      const hasValidCount = !Number.isNaN(parsedCount) && parsedCount > 0;
+
+      if (hasValidCount) {
+        totalIndividuals += parsedCount;
+      }
+
+      const isFull = isFullSpeciesTaxon(sci, com);
+      if (sci) {
+        if (isFull) speciesSet.add(sci);
+        else unclassifiedTaxaSet.add(sci);
+
+        const key = `${com}|||${sci}`;
+        if (!speciesChecklistCount.has(key)) speciesChecklistCount.set(key, new Set());
+        if (sid) speciesChecklistCount.get(key).add(sid);
+
+        if (hasValidCount) {
+          speciesIndividualsCount.set(key, (speciesIndividualsCount.get(key) || 0) + parsedCount);
+        }
+      }
+
+      if (lid) locationsSet.add(lid);
+      if (sid && !checklistsMap.has(sid)) {
+        checklistsMap.set(sid, { dur, dist, loc });
+        if (loc) locationChecklistCount.set(loc, (locationChecklistCount.get(loc) || 0) + 1);
+      }
+      if (dateStr && dateStr.length >= 7) {
+        const m = parseInt(dateStr.slice(5, 7), 10) - 1;
+        if (m >= 0 && m < 12 && sci && isFull) monthlySpecies[m].add(sci);
+      }
+    });
+
+    const totalChecklistsInPeriod = checklistsMap.size;
+
+    const topSpeciesByLists = [];
+    speciesChecklistCount.forEach((sids, key) => {
+      const [com, sci] = key.split('|||');
+      if (!isFullSpeciesTaxon(sci, com)) return;
+      const pctOfLists = totalChecklistsInPeriod > 0
+        ? ((sids.size / totalChecklistsInPeriod) * 100).toFixed(1)
+        : '0.0';
+      topSpeciesByLists.push({ com, sci, count: sids.size, pctOfLists });
+    });
+    topSpeciesByLists.sort((a, b) => b.count - a.count);
+
+    const topSpeciesByIndividuals = [];
+    speciesIndividualsCount.forEach((totalInd, key) => {
+      const [com, sci] = key.split('|||');
+      if (!isFullSpeciesTaxon(sci, com)) return;
+      topSpeciesByIndividuals.push({ com, sci, totalInd });
+    });
+    topSpeciesByIndividuals.sort((a, b) => b.totalInd - a.totalInd);
+
+    let totalHoursNum = 0;
+    let totalKmNum = 0;
+    checklistsMap.forEach(v => { totalHoursNum += v.dur / 60; totalKmNum += v.dist; });
+
+    const hoursOfYearPct = formatPercent((totalHoursNum / 8760) * 100);
+    const maratonMultiple = (totalKmNum / 42.195).toFixed(1);
+
+    let singletons = 0;
+    const topSpecies = [];
+    speciesChecklistCount.forEach((sids, key) => {
+      const [com, sci] = key.split('|||');
+      if (sids.size === 1 && isFullSpeciesTaxon(sci, com)) singletons++;
+      topSpecies.push({ com, sci, count: sids.size });
+    });
+    topSpecies.sort((a, b) => b.count - a.count);
+
+    const topLocations = Array.from(locationChecklistCount.entries())
+      .map(([loc, count]) => ({ loc, count }))
+      .sort((a, b) => b.count - a.count);
+
+    let ratedCount = 0;
+    let totalVotes = 0;
+    let fiveStars = 0;
+    let weightedRatingSum = 0;
+    let observer = '';
+
+    ml.forEach(r => {
+      if (!observer) observer = getVal(r, ['Autor Nagrania', 'Recordist']);
+      const votes = parseInt(getVal(r, ['Liczba ocen', 'Number of Ratings']), 10) || 0;
+      const avg = parseFloat(getVal(r, ['Średnia ocena społeczności', 'Average Community Rating'])) || 0;
+      totalVotes += votes;
+      if (votes > 0) {
+        ratedCount++;
+        weightedRatingSum += avg * votes;
+        if (avg >= 4.99) fiveStars++;
+      }
+      const mStr = getVal(r, ['Miesiąc', 'Month']);
+      const dStr = getVal(r, ['Data', 'Date']);
+      let m = mStr ? parseInt(mStr, 10) - 1 : (dStr.length >= 7 ? parseInt(dStr.slice(5, 7), 10) - 1 : -1);
+      if (m >= 0 && m < 12) monthlyPhotos[m]++;
+    });
+
+    const avgPhotoRating = totalVotes > 0
+      ? (weightedRatingSum / totalVotes).toFixed(2)
+      : '—';
+
+    if (observer) document.getElementById('observerName').textContent = `Obserwator: ${observer}`;
+
+    const monthNames = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+    const spCountsByMonth = monthlySpecies.map(s => s.size);
+    const peakMonthIdx = spCountsByMonth.indexOf(Math.max(...spCountsByMonth));
+
+    const bestQualityPhotos = [...normalizedPhotos]
+      .filter(p => p.votes > 0)
+      .sort((a, b) => {
+        if (b.bqScore !== a.bqScore) return b.bqScore - a.bqScore;
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        return b.votes - a.votes;
+      });
+
+    const speedVal = totalHoursNum > 0 ? (totalKmNum / totalHoursNum) : 0;
+    const birdingSpeed = totalHoursNum > 0
+      ? `${speedVal.toFixed(1)} km/h`
+      : '—';
+    const turtleRatio = totalHoursNum > 0
+      ? `${(speedVal / 0.3).toFixed(1)}× prędkości żółwia`
+      : 'tryb czatowania';
+
+    document.getElementById('kpiSpecies').textContent = speciesSet.size;
+    document.getElementById('kpiSpeciesSub').textContent = unclassifiedTaxaSet.size > 0
+      ? `+ ${unclassifiedTaxaSet.size} niesklasyfikowanych taksonów`
+      : 'pełnych gatunków';
+    document.getElementById('kpiChecklists').textContent = checklistsMap.size;
+    document.getElementById('kpiObsCount').textContent = `${eb.length} stwierdzeń`;
+    document.getElementById('kpiPhotos').textContent = ml.length;
+    document.getElementById('kpiRatedPhotos').textContent = `${ratedCount} ocenionych`;
+    document.getElementById('kpiHours').textContent = totalHoursNum.toFixed(1) + ' h';
+    document.getElementById('kpiKm').textContent = `${totalKmNum.toFixed(1)} km`;
+    document.getElementById('kpiLocations').textContent = locationsSet.size;
+    document.getElementById('kpiSingletons').textContent = `${singletons} jednorazowych`;
+    document.getElementById('kpiTotalVotes').textContent = totalVotes;
+    document.getElementById('kpiFiveStars').textContent = `${fiveStars} zdjęć 5.0 ★`;
+
+    currentStats = { topSpecies, topLocations };
+    renderTopList();
+    renderMonthlyChart(spCountsByMonth, monthlyPhotos);
+
+    return {
+      yearCode: selectedYear,
+      yearLabel: selectedYear === 'ALL' ? 'CAŁY DOROBEK' : `${selectedYear} WRAPPED`,
+      observer: observer || 'Twój sezon',
+      speciesCount: speciesSet.size,
+      unclassifiedCount: unclassifiedTaxaSet.size,
+      lifers,
+      checklistsCount: checklistsMap.size,
+      obsCount: eb.length,
+      photosCount: ml.length,
+      ratedCount,
+      totalVotes,
+      fiveStars,
+      hours: totalHoursNum.toFixed(1),
+      hoursOfYearPct,
+      km: totalKmNum.toFixed(1),
+      maratonMultiple,
+      locationsCount: locationsSet.size,
+      singletons,
+      peakMonthName: monthNames[peakMonthIdx] || '—',
+      peakMonthSpecies: spCountsByMonth[peakMonthIdx] || 0,
+      topSpecies,
+      topSpeciesByLists: topSpeciesByLists.slice(0, 3),
+      topSpeciesByIndividuals: topSpeciesByIndividuals.slice(0, 3),
+      topLocations,
+      birdingSpeed,
+      turtleRatio,
+      totalIndividuals,
+      avgPhotoRating,
+      bestQualityPhotos
+    };
+  }
+
+  // ==================== WRAPPED STORIES GENERATOR ====================
+  function buildWrappedStories(s, yearLabel) {
+    const heroPhoto = s.bestQualityPhotos[0] || normalizedPhotos[0] || null;
+    const top4Photos = s.bestQualityPhotos.slice(0, 4);
+    const firstName = (s.observer || '').trim().split(/\s+/)[0] || '';
+    const yearText = s.yearCode && s.yearCode !== 'ALL' ? `${s.yearCode} rok` : 'ten rok';
+
+    storiesList = [
+      // 1. Intro Card
+      {
+        pill: 'Start',
+        render: () => `
+          <div class="absolute inset-0 bg-gradient-to-br from-emerald-500 via-teal-700 to-slate-950"></div>
+          ${heroPhoto ? `<img src="https://cdn.download.ams.birds.cornell.edu/api/v1/asset/${heroPhoto.mlId}/900" class="absolute inset-0 w-full h-full object-cover mix-blend-overlay opacity-35" />` : ''}
+          <div class="relative z-10 flex justify-between items-center text-xs font-extrabold tracking-widest uppercase text-emerald-100/90 anim-slow-1">
+            <span>eBIRD × MACAULAY</span>
+            <span>${yearLabel}</span>
+          </div>
+          <div class="relative z-10 my-auto space-y-6">
+            <p class="text-emerald-200 text-lg sm:text-xl font-bold anim-slow-1">
+              ${firstName ? `Cześć ${firstName}!` : 'Cześć!'}
+            </p>
+            <h2 class="text-3xl sm:text-4xl font-black text-white leading-[1.15] tracking-tight anim-slow-2">
+              Jesteś ciekawy, co przyniósł Ci ${yearText} w świecie ptaków?
+            </h2>
+            <p class="text-2xl sm:text-3xl font-black text-emerald-300 tracking-tight anim-slow-3">
+              To lecimy!
+            </p>
+          </div>
+          <div class="relative z-10 h-2"></div>
+        `
+      },
+
+      // 2. Species & Effort Card (Centered climax + % of year & marathon + birding speed)
+      {
+        pill: 'Gatunki & Teren',
+        render: () => `
+          <div class="absolute inset-0 bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-950"></div>
+          <div class="relative z-10 flex justify-between items-center text-xs font-bold tracking-widest uppercase text-emerald-400 anim-slow-1">
+            <span>RÓŻNORODNOŚĆ</span>
+            <span>${yearLabel}</span>
+          </div>
+
+          <div class="relative z-10 my-auto flex flex-col items-center text-center w-full">
+            <p class="text-slate-300 text-sm sm:text-base font-semibold anim-slow-1">
+              Zanotowałeś aż
+            </p>
+            <div class="text-6xl sm:text-7xl font-black text-emerald-400 tracking-tight my-1.5 anim-climax">
+              ${s.speciesCount}
+            </div>
+            <p class="text-2xl sm:text-3xl font-extrabold text-white anim-slow-2">
+              unikalnych gatunków
+            </p>
+            <p class="text-xs text-slate-400 mt-2.5 max-w-xs anim-slow-3">
+              w tym <strong class="text-emerald-300">${s.singletons}</strong> widzianych tylko na jednej liście.
+            </p>
+            ${s.unclassifiedCount > 0 ? `
+              <p class="text-[11px] text-slate-500 mt-1 anim-slow-3">
+                + ${s.unclassifiedCount} niesklasyfikowanych taksonów (sp., hybrydy)
+              </p>
+            ` : ''}
+
+            <div class="mt-5 w-full grid grid-cols-2 gap-3 text-left anim-slow-4">
+              <div class="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <p class="text-[11px] text-slate-400">Czas w terenie</p>
+                <p class="text-xl font-black text-white mt-0.5">${s.hours} h</p>
+                <p class="text-[11px] text-emerald-300 font-semibold mt-1">${s.hoursOfYearPct} godzin w roku</p>
+              </div>
+              <div class="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <p class="text-[11px] text-slate-400">Dystans</p>
+                <p class="text-xl font-black text-white mt-0.5">${s.km} km</p>
+                <p class="text-[11px] text-teal-300 font-semibold mt-1">${s.maratonMultiple} długości maratonu</p>
+              </div>
+            </div>
+
+            <div class="mt-3 w-full max-w-[230px] mx-auto bg-white/5 border border-white/10 rounded-2xl p-3.5 text-center anim-slow-4">
+              <p class="text-[11px] text-slate-400">Prędkość birdingowa</p>
+              <p class="text-xl font-black text-white mt-0.5">${s.birdingSpeed}</p>
+              <p class="text-[11px] text-emerald-300 font-semibold mt-1">${s.turtleRatio}</p>
+            </div>
+          </div>
+        `
+      },
+
+      // 3. Lifers Card
+      {
+        pill: 'Lifery',
+        render: () => {
+          const liferItems = s.lifers.map((l, idx) => `
+            <div class="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-left">
+              <div class="min-w-0 pr-2">
+                <p class="font-extrabold text-white text-xs truncate"><span class="text-amber-300/90 mr-1">#${idx + 1}</span>${l.com}</p>
+                <p class="text-[10px] text-slate-400 truncate">${l.loc || '—'}</p>
+              </div>
+              <span class="text-[11px] font-bold text-amber-300 shrink-0">${l.date}</span>
+            </div>
+          `).join('');
+
+          return `
+            <div class="absolute inset-0 bg-gradient-to-br from-amber-950/90 via-slate-900 to-emerald-950"></div>
+            <div class="relative z-10 flex justify-between items-center text-xs font-bold tracking-widest uppercase text-amber-300 anim-slow-1">
+              <span>NOWE SPOTKANIA</span>
+              <span>${yearLabel}</span>
+            </div>
+
+            <div class="relative z-10 my-auto flex flex-col items-center text-center w-full">
+              <p class="text-slate-300 text-sm sm:text-base font-semibold anim-slow-1">
+                Na Twoją listę życiową wpadło
+              </p>
+              <div class="text-6xl sm:text-7xl font-black text-amber-400 tracking-tight my-1.5 anim-climax">
+                ${s.lifers.length}
+              </div>
+              <p class="text-2xl sm:text-3xl font-extrabold text-white anim-slow-2">
+                ${s.lifers.length === 1 ? 'nowy lifer' : (s.lifers.length >= 2 && s.lifers.length <= 4 ? 'nowe lifery' : 'nowych liferów')}
+              </p>
+
+              ${s.lifers.length > 0 ? `
+                <div
+                  onclick="event.stopPropagation()"
+                  onwheel="event.stopPropagation()"
+                  class="mt-4 w-full max-h-52 overflow-y-auto space-y-2 pr-1 anim-slow-3"
+                >
+                  ${liferItems}
+                </div>
+              ` : `
+                <p class="text-xs text-slate-400 mt-4 max-w-xs anim-slow-3">
+                  W tym okresie nie pojawił się żaden nowy gatunek względem wcześniejszej historii w pliku.
+                </p>
+              `}
+            </div>
+
+            <div class="relative z-10 text-[11px] text-center text-slate-400 anim-slow-4">
+              Przewiń listę • najwcześniejsze daty w pliku eBird
+            </div>
+          `;
+        }
+      },
+
+      // 4. Top 3 Species Card
+      {
+        pill: 'Top Gatunki',
+        render: () => {
+          const listRows = (s.topSpeciesByLists || []).map((sp, i) => `
+            <div class="flex items-center justify-between gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xs font-black ${i === 0 ? 'text-amber-400' : 'text-emerald-400'}">#${i + 1}</span>
+                <p class="font-bold text-white text-xs truncate">${sp.com}</p>
+              </div>
+              <div class="text-right shrink-0 leading-tight">
+                <span class="text-[11px] font-extrabold text-emerald-300">${sp.count} list</span>
+                <span class="text-[10px] text-slate-400 mx-1">/</span>
+                <span class="text-[10px] font-semibold text-emerald-200/80">${sp.pctOfLists}% list łącznie</span>
+              </div>
+            </div>
+          `).join('');
+
+          const indRows = (s.topSpeciesByIndividuals || []).map((sp, i) => `
+            <div class="flex items-center justify-between gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xs font-black ${i === 0 ? 'text-amber-400' : 'text-emerald-400'}">#${i + 1}</span>
+                <p class="font-bold text-white text-xs truncate">${sp.com}</p>
+              </div>
+              <span class="text-[11px] font-extrabold text-emerald-400 shrink-0">${sp.totalInd.toLocaleString('pl-PL')} os.</span>
+            </div>
+          `).join('');
+
+          return `
+            <div class="absolute inset-0 bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950"></div>
+            <div class="relative z-10 flex justify-between items-center text-xs font-bold tracking-widest uppercase text-indigo-300 anim-slow-1">
+              <span>PEWNIAKI SEZONU</span>
+              <span>TOP 3</span>
+            </div>
+
+            <div class="relative z-10 my-auto space-y-4">
+              <h3 class="text-2xl font-black text-white text-center anim-slow-1">Twoje Top 3</h3>
+
+              <div class="space-y-1.5 anim-slow-2">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 px-1">Najczęściej na listach</p>
+                ${listRows || '<p class="text-slate-400 text-xs px-1">Brak danych.</p>'}
+              </div>
+
+              <div class="space-y-1.5 anim-slow-3">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 px-1">Najwięcej osobników w roku</p>
+                ${indRows || '<p class="text-slate-400 text-xs px-1">Brak liczebności w danych.</p>'}
+              </div>
+
+              <div class="space-y-1.5 mt-3 w-full max-w-[230px] mx-auto bg-white/5 border border-white/10 rounded-2xl p-3 text-center anim-slow-4">
+               <p class="text-[11px] font-bold uppercase tracking-wider text-white px-1">Łącznie osobników</p>
+               <p class="text-xl font-black text-emerald-400 mt-0.5">${s.totalIndividuals.toLocaleString('pl-PL')}</p>
+               <p class="text-[10px] text-white font-semibold mt-0.5">w ${s.locationsCount} miejscówkach</p>
+              </div>
+
+            </div>
+          `;
+        }
+      },
+
+      // 5. Best Quality #1 Photo Card
+      {
+        pill: 'Best Quality #1',
+        render: () => {
+          if (!heroPhoto) {
+            return `<div class="absolute inset-0 bg-slate-900"></div><div class="relative z-10 m-auto text-center text-slate-400">Brak zdjęć w ML</div>`;
+          }
+          const commonTitle = capitalizeFirst(heroPhoto.common);
+
+          return `
+            <div class="absolute inset-0 bg-slate-950"></div>
+            <img src="https://cdn.download.ams.birds.cornell.edu/api/v1/asset/${heroPhoto.mlId}/900" alt="${commonTitle}" class="absolute inset-0 w-full h-full object-cover opacity-95" />
+            <div class="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/55 pointer-events-none"></div>
+
+            <div class="relative z-10 flex flex-col gap-2.5">
+              <div class="text-[11px] font-bold tracking-wider uppercase text-amber-200/80 bg-black/45 backdrop-blur-[2px] self-start px-3 py-1 rounded-full anim-slow-1">
+                Najwyższa jakość wg oceny i głosów
+              </div>
+
+              <div class="max-w-[255px] bg-black/45 backdrop-blur-[2px] border border-white/10 rounded-2xl p-3 text-white/80 anim-slow-2">
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <h3 class="text-base sm:text-lg font-extrabold text-white/90 leading-snug">${commonTitle}</h3>
+                  <span class="text-xs font-bold text-amber-300/85">★ ${heroPhoto.rating.toFixed(2)} (${heroPhoto.votes})</span>
+                </div>
+                <p class="text-[11px] italic text-slate-300/75 truncate mt-0.5">${heroPhoto.sci}</p>
+                <p class="text-[11px] text-slate-300/75 mt-1.5 leading-snug">
+                  ${heroPhoto.loc || '—'}${heroPhoto.date ? ` • ${heroPhoto.date}` : ''}
+                </p>
+              </div>
+            </div>
+          `;
+        }
+      },
+
+      // 6. Top 4 Best Quality Collage Card
+      {
+        pill: 'Top 4 Kadry',
+        render: () => {
+          const tiles = top4Photos.map((p, idx) => `
+            <div class="relative rounded-xl overflow-hidden bg-slate-900 border border-white/10 aspect-square anim-slow-2">
+              <img src="https://cdn.download.ams.birds.cornell.edu/api/v1/asset/${p.mlId}/480" alt="${p.common}" class="w-full h-full object-cover" />
+              <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30"></div>
+              <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">#${idx + 1}</span>
+              <span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-amber-300 text-[10px] font-bold">★ ${p.rating.toFixed(2)} (${p.votes})</span>
+              <div class="absolute bottom-1.5 left-2 right-2">
+                <p class="text-xs font-extrabold text-white truncate">${p.common}</p>
+                <p class="text-[10px] text-slate-300 truncate">${p.loc}</p>
+              </div>
+            </div>
+          `).join('');
+
+          return `
+            <div class="absolute inset-0 bg-gradient-to-br from-amber-950/90 via-slate-900 to-slate-950"></div>
+            <div class="relative z-10 flex justify-between items-center text-xs font-bold tracking-widest uppercase text-amber-300 anim-slow-1">
+              <span>BEST QUALITY SHOWCASE</span>
+              <span>TOP 4</span>
+            </div>
+            <div class="relative z-10 my-auto">
+              <h3 class="text-2xl font-black text-white mb-3 anim-slow-1">Najmocniejsze ujęcia</h3>
+              <div class="grid grid-cols-2 gap-2.5">
+                ${tiles}
+              </div>
+            </div>
+            <div class="relative z-10 flex items-center justify-between text-[11px] text-white/75 bg-black/45 backdrop-blur-[2px] border border-white/10 rounded-xl px-3.5 py-2 anim-slow-3">
+              <span>Łącznie ${s.totalVotes} głosów</span>
+              <span class="text-amber-300/85 font-bold">śr. ocen: ${s.avgPhotoRating} ★</span>
+            </div>>
+          `;
+        }
+      },
+
+      // 7. Top Locations & Summary Outro
+      {
+        pill: 'Miejscówki',
+        render: () => {
+          const locs = s.topLocations.slice(0, 4).map((l, i) => `
+            <div class="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs anim-slow-2">
+              <span class="font-bold text-white truncate pr-2">${i + 1}. ${l.loc}</span>
+              <span class="text-sky-300 font-extrabold shrink-0">${l.count} list</span>
+            </div>
+          `).join('');
+
+          return `
+            <div class="absolute inset-0 bg-gradient-to-br from-cyan-950 via-slate-900 to-emerald-950"></div>
+            <div class="relative z-10 flex justify-between items-center text-xs font-bold tracking-widest uppercase text-cyan-300 anim-slow-1">
+              <span>ULUBIONE LOKALIZACJE</span>
+              <span>${yearLabel}</span>
+            </div>
+            <div class="relative z-10 my-auto">
+              <h3 class="text-2xl font-black text-white mb-3 anim-slow-1">Gdzie spędziłeś najwięcej czasu</h3>
+              <div class="space-y-2 mb-5">${locs}</div>
+              <button type="button" onclick="event.stopPropagation(); switchMode('dashboard')" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition anim-slow-3">
+                Przejdź do pełnej galerii i tabel →
+              </button>
+            </div>
+            <div class="relative z-10 text-[11px] text-slate-400 text-center anim-slow-3">
+              Wygenerowano lokalnie z plików eBird & Macaulay Library
+            </div>
+          `;
+        }
+      }
+    ];
+
+    currentStoryIdx = 0;
+    renderStory(0);
+  }
+
+  function renderStory(idx) {
+    if (!storiesList.length) return;
+    currentStoryIdx = Math.max(0, Math.min(idx, storiesList.length - 1));
+    const st = storiesList[currentStoryIdx];
+
+    const container = document.getElementById('storyContent');
+    container.innerHTML = '';
+    void container.offsetWidth;
+    container.innerHTML = st.render();
+
+    document.getElementById('storyIndexLabel').textContent = `${currentStoryIdx + 1} / ${storiesList.length}`;
+
+    const barsEl = document.getElementById('storyProgressBars');
+    barsEl.style.gridTemplateColumns = `repeat(${storiesList.length}, minmax(0, 1fr))`;
+    barsEl.innerHTML = storiesList.map((_, i) => `
+      <div class="h-1.5 rounded-full overflow-hidden bg-slate-800 cursor-pointer" onclick="renderStory(${i})">
+        <div class="h-full ${i < currentStoryIdx ? 'w-full bg-emerald-400' : i === currentStoryIdx ? 'w-full bg-emerald-400' : 'w-0 bg-emerald-400'} transition-all duration-300"></div>
+      </div>
+    `).join('');
+
+    const pillsEl = document.getElementById('storyPills');
+    pillsEl.innerHTML = storiesList.map((item, i) => `
+      <button type="button" onclick="renderStory(${i})" class="px-3 py-1.5 rounded-full text-xs font-bold transition ${
+        i === currentStoryIdx
+          ? 'bg-emerald-500 text-slate-950'
+          : 'glass-card text-slate-300 hover:text-white'
+      }">${item.pill}</button>
+    `).join('');
+  }
+
+  function nextStory() {
+    if (currentStoryIdx < storiesList.length - 1) renderStory(currentStoryIdx + 1);
+    else renderStory(0);
+  }
+
+  function prevStory() {
+    if (currentStoryIdx > 0) renderStory(currentStoryIdx - 1);
+    else renderStory(storiesList.length - 1);
+  }
+
+  function handleCardTap(e) {
+    if (e.target.closest('button, a')) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    if (clickX < rect.width * 0.32) prevStory();
+    else nextStory();
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!document.getElementById('storiesView').classList.contains('hidden')) {
+      if (e.key === 'ArrowRight') nextStory();
+      if (e.key === 'ArrowLeft') prevStory();
+    }
+    if (e.key === 'Escape') closeLightbox();
+  });
+
+
+
+  // ==================== FULL DASHBOARD & GALLERY ====================
+  function switchTopTab(tab) {
+    activeTopTab = tab;
+    document.getElementById('tabTopSp').className = tab === 'sp'
+      ? 'px-2.5 py-1 rounded-md bg-emerald-500 text-slate-950 font-semibold'
+      : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white';
+    document.getElementById('tabTopLoc').className = tab === 'loc'
+      ? 'px-2.5 py-1 rounded-md bg-emerald-500 text-slate-950 font-semibold'
+      : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white';
+    renderTopList();
+  }
+
+  function renderTopList() {
+    const container = document.getElementById('topListContainer');
+    container.innerHTML = '';
+    if (!currentStats) return;
+
+    const list = activeTopTab === 'sp' ? currentStats.topSpecies.slice(0, 12) : currentStats.topLocations.slice(0, 10);
+    const maxVal = list[0]?.count || 1;
+    list.forEach((item, idx) => {
+      const label = activeTopTab === 'sp' ? item.com : item.loc;
+      const pct = Math.round((item.count / maxVal) * 100);
+      container.innerHTML += `
+        <div class="text-xs">
+          <div class="flex justify-between mb-1">
+            <span class="font-semibold text-slate-200 truncate pr-2" title="${label}">${idx + 1}. ${label}</span>
+            <span class="${activeTopTab === 'sp' ? 'text-emerald-400' : 'text-sky-400'} font-bold shrink-0">${item.count} list</span>
+          </div>
+          <div class="w-full bg-slate-800 rounded-full h-1.5">
+            <div class="${activeTopTab === 'sp' ? 'bg-emerald-500' : 'bg-sky-500'} h-1.5 rounded-full" style="width: ${pct}%"></div>
+          </div>
+        </div>`;
+    });
+  }
+
+  function renderMonthlyChart(spArr, phArr) {
+    const months = ['Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze', 'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru'];
+    const maxSp = Math.max(...spArr, 1);
+    const maxPh = Math.max(...phArr, 1);
+    const container = document.getElementById('monthlyChart');
+    container.innerHTML = '';
+
+    months.forEach((m, i) => {
+      const spH = Math.max(Math.round((spArr[i] / maxSp) * 100), spArr[i] > 0 ? 6 : 2);
+      const phH = Math.max(Math.round((phArr[i] / maxPh) * 100), phArr[i] > 0 ? 6 : 2);
+      container.innerHTML += `
+        <div class="flex flex-col items-center h-full justify-end">
+          <div class="w-full flex items-end justify-center gap-1 h-36">
+            <div class="w-2.5 sm:w-3 bg-emerald-500/85 hover:bg-emerald-400 rounded-t transition-all" style="height: ${spH}%" title="${m}: ${spArr[i]} gatunków"></div>
+            <div class="w-2.5 sm:w-3 bg-amber-400/85 hover:bg-amber-300 rounded-t transition-all" style="height: ${phH}%" title="${m}: ${phArr[i]} zdjęć"></div>
+          </div>
+          <span class="text-[11px] text-slate-400 mt-2 font-medium">${m}</span>
+          <span class="text-[10px] text-slate-500">${spArr[i]}</span>
+        </div>`;
+    });
+  }
+
+  function applyGalleryFilters() {
+    const query = document.getElementById('searchInput').value.toLowerCase().trim();
+    const sortMode = document.getElementById('sortSelect').value;
+    const ratingMode = document.getElementById('ratingFilter').value;
+
+    filteredPhotos = normalizedPhotos.filter(p => {
+      if (query && !p.common.toLowerCase().includes(query) && !p.sci.toLowerCase().includes(query) && !p.loc.toLowerCase().includes(query)) {
+        return false;
+      }
+      if (ratingMode === 'rated' && p.votes === 0) return false;
+      if (ratingMode === 'multi_votes' && p.votes < 3) return false;
+      if (ratingMode === '5' && (p.votes === 0 || p.rating < 4.99)) return false;
+      if (ratingMode === '4plus' && (p.votes === 0 || p.rating < 4.0)) return false;
+      return true;
+    });
+
+    filteredPhotos.sort((a, b) => {
+      if (sortMode === 'best_quality') {
+        if (b.bqScore !== a.bqScore) return b.bqScore - a.bqScore;
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        return b.votes - a.votes;
+      }
+      if (sortMode === 'rating_then_votes') {
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        return b.votes - a.votes;
+      }
+      if (sortMode === 'votes_then_rating') {
+        if (b.votes !== a.votes) return b.votes - a.votes;
+        return b.rating - a.rating;
+      }
+      if (sortMode === 'date_desc') return b.date.localeCompare(a.date);
+      if (sortMode === 'date_asc') return a.date.localeCompare(b.date);
+      if (sortMode === 'taxonomic') return a.taxo - b.taxo;
+      return 0;
+    });
+
+    document.getElementById('galleryCounter').textContent = `Znaleziono ${filteredPhotos.length} zdjęć`;
+    document.getElementById('photoGrid').innerHTML = '';
+    renderedCount = 0;
+    loadMorePhotos();
+  }
+
+  function updateGridColumns() {
+    const cols = document.getElementById('gridSizeSelect').value;
+    const grid = document.getElementById('photoGrid');
+    grid.className = cols === '3'
+      ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
+      : cols === '5'
+      ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5'
+      : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4';
+  }
+
+  function loadMorePhotos() {
+    const grid = document.getElementById('photoGrid');
+    const slice = filteredPhotos.slice(renderedCount, renderedCount + PAGE_SIZE);
+
+    slice.forEach((p, idx) => {
+      const globalIndex = renderedCount + idx;
+      const imgUrl = `https://cdn.download.ams.birds.cornell.edu/api/v1/asset/${p.mlId}/480`;
+      const badgeHtml = p.votes > 0
+        ? `<span class="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-amber-300 font-bold text-xs border border-amber-500/30">★ ${p.rating.toFixed(2)} <span class="text-slate-300 font-normal">(${p.votes} gł.)</span></span>`
+        : `<span class="px-2 py-0.5 rounded-md bg-black/65 text-slate-400 text-[11px]">0 głosów</span>`;
+
+      const card = document.createElement('div');
+      card.className = 'photo-card glass-card rounded-2xl overflow-hidden flex flex-col cursor-pointer group border border-slate-800 hover:border-slate-600 transition';
+      card.onclick = () => openLightbox(globalIndex);
+
+      card.innerHTML = `
+        <div class="relative aspect-[4/3] bg-slate-900 overflow-hidden">
+          <img src="${imgUrl}" alt="${p.common}" loading="lazy" class="photo-img w-full h-full object-cover" onerror="this.src='https://placehold.co/480x360/0f172a/475569?text=ML+${p.mlId}'" />
+          <div class="absolute top-2.5 right-2.5">${badgeHtml}</div>
+          <div class="absolute bottom-2 left-2.5">
+            <span class="px-2 py-0.5 rounded bg-black/65 text-[10px] font-mono text-slate-300">ML${p.mlId}</span>
+          </div>
+        </div>
+        <div class="p-3.5 flex-1 flex flex-col justify-between">
+          <div>
+            <h4 class="font-bold text-white text-sm group-hover:text-emerald-400 transition truncate">${p.common}</h4>
+            <p class="text-xs italic text-slate-400 truncate">${p.sci}</p>
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
+            <span class="truncate max-w-[65%]" title="${p.loc}">${p.loc || 'Nieznana lokalizacja'}</span>
+            <span class="shrink-0 text-slate-500">${p.date}</span>
+          </div>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+
+    renderedCount += slice.length;
+    const remaining = filteredPhotos.length - renderedCount;
+    const wrapper = document.getElementById('loadMoreWrapper');
+    if (remaining > 0) {
+      wrapper.classList.remove('hidden');
+      document.getElementById('remainingCount').textContent = remaining;
+    } else {
+      wrapper.classList.add('hidden');
+    }
+  }
+
+  function openLightbox(index) {
+    const p = filteredPhotos[index];
+    if (!p) return;
+    document.getElementById('lbImg').src = `https://cdn.download.ams.birds.cornell.edu/api/v1/asset/${p.mlId}/1200`;
+    document.getElementById('lbCommon').textContent = p.common;
+    document.getElementById('lbSci').textContent = p.sci;
+    document.getElementById('lbRatingBadge').textContent = p.votes > 0
+      ? `★ ${p.rating.toFixed(2)} • ${p.votes} głosów`
+      : 'Brak ocen społeczności';
+    document.getElementById('lbMeta').textContent = `${p.date} • ${p.loc}${p.ageSex ? ' • ' + p.ageSex : ''}`;
+    document.getElementById('lbMlLink').href = `https://macaulaylibrary.org/asset/${p.mlId}`;
+    const ebLink = document.getElementById('lbEbirdLink');
+    if (p.checklistId) {
+      ebLink.href = `https://ebird.org/checklist/${p.checklistId}`;
+      ebLink.classList.remove('hidden');
+    } else {
+      ebLink.classList.add('hidden');
+    }
+    document.getElementById('lightboxModal').classList.remove('hidden');
+  }
+
+  function closeLightbox() {
+    document.getElementById('lightboxModal').classList.add('hidden');
+    document.getElementById('lbImg').src = '';
+  }
+</script>
+</body>
+</html>
